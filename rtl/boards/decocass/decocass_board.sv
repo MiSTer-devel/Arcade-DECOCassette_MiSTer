@@ -49,10 +49,10 @@ module decocass_board
     input  chip_pool_pkg::t65_o_t   t65_1_o,
     output chip_pool_pkg::upi41_i_t upi41_0_i,
     input  chip_pool_pkg::upi41_o_t upi41_0_o,
-    output chip_pool_pkg::jt49_i_t  jt49_0_i,
-    input  chip_pool_pkg::jt49_o_t  jt49_0_o,
-    output chip_pool_pkg::jt49_i_t  jt49_1_i,
-    input  chip_pool_pkg::jt49_o_t  jt49_1_o,
+    output chip_pool_pkg::ay8910_i_t ay_0_i,
+    input  chip_pool_pkg::ay8910_o_t ay_0_o,
+    output chip_pool_pkg::ay8910_i_t ay_1_i,
+    input  chip_pool_pkg::ay8910_o_t ay_1_o,
 
     output wire [11:0]          rom0_a,
     output wire [7:0]           rom0_d,
@@ -610,8 +610,7 @@ sound_latches sound_latches_inst (
 	.audio_irq     (audio_irq)
 );
 
-wire        ay1_rst_n, ay1_ce, ay1_cs_n, ay1_wr_n, ay2_rst_n, ay2_ce, ay2_cs_n, ay2_wr_n;
-wire  [3:0] ay1_addr, ay2_addr;
+wire        ay1_rst, ay1_ce, ay1_bdir, ay1_bc1, ay2_rst, ay2_ce, ay2_bdir, ay2_bc1;
 wire  [7:0] ay1_din, ay2_din;
 
 ay8910_pair ay8910_pair_inst (
@@ -625,37 +624,27 @@ ay8910_pair ay8910_pair_inst (
 	.ay2_addr_we  (ay2_addr_we),
 	.audio_dout   (ay_data_out),
 	.sound_out    ({ay_right, ay_left}),
-	.ay1_rst_n    (ay1_rst_n),
+	.ay1_rst      (ay1_rst),
 	.ay1_ce       (ay1_ce),
-	.ay1_addr     (ay1_addr),
-	.ay1_cs_n     (ay1_cs_n),
-	.ay1_wr_n     (ay1_wr_n),
+	.ay1_bdir     (ay1_bdir),
+	.ay1_bc1      (ay1_bc1),
 	.ay1_din      (ay1_din),
-	.ay1_sound    (jt49_0_o.sound),
-	.ay2_rst_n    (ay2_rst_n),
+	.ay1_mix      (ay_0_o.mix),
+	.ay1_sample   (ay_0_o.sample),
+	.ay2_rst      (ay2_rst),
 	.ay2_ce       (ay2_ce),
-	.ay2_addr     (ay2_addr),
-	.ay2_cs_n     (ay2_cs_n),
-	.ay2_wr_n     (ay2_wr_n),
+	.ay2_bdir     (ay2_bdir),
+	.ay2_bc1      (ay2_bc1),
 	.ay2_din      (ay2_din),
-	.ay2_sound    (jt49_1_o.sound)
+	.ay2_mix      (ay_1_o.mix)
 );
-assign jt49_0_i.rst_n = ay1_rst_n;
-assign jt49_0_i.ce    = ay1_ce;
-assign jt49_0_i.addr  = ay1_addr;
-assign jt49_0_i.cs_n  = ay1_cs_n;
-assign jt49_0_i.wr_n  = ay1_wr_n;
-assign jt49_0_i.din   = ay1_din;
-assign jt49_1_i.rst_n = ay2_rst_n;
-assign jt49_1_i.ce    = ay2_ce;
-assign jt49_1_i.addr  = ay2_addr;
-assign jt49_1_i.cs_n  = ay2_cs_n;
-assign jt49_1_i.wr_n  = ay2_wr_n;
-assign jt49_1_i.din   = ay2_din;
+assign ay_0_i = '{rst: ay1_rst, ce: ay1_ce, sel: 1'b1, bdir: ay1_bdir, bc2: 1'b1, bc1: ay1_bc1, din: ay1_din, ioa_in: 8'h00, iob_in: 8'h00};
+assign ay_1_i = '{rst: ay2_rst, ce: ay2_ce, sel: 1'b1, bdir: ay2_bdir, bc2: 1'b1, bc1: ay2_bc1, din: ay2_din, ioa_in: 8'h00, iob_in: 8'h00};
 
 wire [4:0]  fg_pen, spr_pen, mis_pen;
 wire [5:0]  bg_pen;
 wire        fg_opaque, bg_opaque, spr_opaque, mis_opaque;
+wire        bg_col_a8;
 
 video_timing video_timing_inst (
 	.clk_sys      (clk_sys),
@@ -716,7 +705,8 @@ video_bg video_bg_inst (
 	.q_p0              (pr_o[B_V_BG0].b_q),
 	.q_p12             (pr_o[B_V_BG12].b_q),
 	.bg_pen            (bg_pen),
-	.bg_opaque         (bg_opaque)
+	.bg_opaque         (bg_opaque),
+	.bg_col_a8         (bg_col_a8)
 );
 assign pr_i[B_V_BGT]  = '{a_addr: {6'd0, cpu_addr[9:0]}, a_d: cpu_dout, a_we: bg_we_lo, b_addr: {6'd0, bg_tc_ra}, b_d: 8'd0, b_we: 1'b0};
 assign pr_i[B_V_BG0]  = '{a_addr: {6'd0, cpu_addr[9:0]}, a_d: cpu_dout, a_we: bg_we_lo, b_addr: {6'd0, bg_plane_ra}, b_d: 8'd0, b_we: 1'b0};
@@ -790,6 +780,7 @@ deco_video_mixer deco_video_mixer_inst (
 	.fg_opaque              (fg_opaque),
 	.bg_pen                 (bg_pen),
 	.bg_opaque              (bg_opaque),
+	.bg_col_a8              (bg_col_a8),
 	.spr_pen                (spr_pen),
 	.spr_opaque             (spr_opaque),
 	.mis_pen                (mis_pen),

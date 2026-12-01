@@ -21,7 +21,10 @@ module video_bg (
     input  wire [7:0]  q_p12,
 
     output reg  [5:0]  bg_pen,
-    output reg         bg_opaque
+    output reg         bg_opaque,
+    // BG column address A8 (tilemap half), from the BIO-8 H+scroll adder carry gated by mode_set[1:0].
+    // Drives the palette-RAM bank (/PRI2 -> DSP-8 4C -> 7489 ME/). Aligned with bg_pen.
+    output reg         bg_col_a8
 );
 
     wire        bank        = mode_set[2];
@@ -59,24 +62,26 @@ module video_bg (
     wire       blank_comb = tile_index[7] ^ half_bottom;
 
     reg [3:0] pixA_x, pixA_y;
-    reg       blankA;
+    reg       blankA, a8A;
     always @(posedge clk_sys) begin
         if (ce_pix) begin
             pixA_x <= pix_x;
             pixA_y <= eff_pix_y;
             blankA <= blank_comb;
+            a8A    <= srccol[8];
         end
     end
 
     reg [3:0] s1_tile_code;
     reg [3:0] s1_pix_x, s1_pix_y;
-    reg       s1_blank;
+    reg       s1_blank, s1_a8;
     always @(posedge clk_sys) begin
         if (ce_pix) begin
             s1_tile_code <= tilecode_byte[7:4];
             s1_pix_x     <= pixA_x;
             s1_pix_y     <= pixA_y;
             s1_blank     <= blankA;
+            s1_a8        <= a8A;
         end
     end
 
@@ -89,11 +94,12 @@ module video_bg (
     wire [7:0] plane12_byte = q_p12;
 
     reg [1:0] s2_pix_x_lo;
-    reg       s2_blank;
+    reg       s2_blank, s2_a8;
     always @(posedge clk_sys) begin
         if (ce_pix) begin
             s2_pix_x_lo <= s1_pix_x[1:0];
             s2_blank    <= s1_blank;
+            s2_a8       <= s1_a8;
         end
     end
 
@@ -108,6 +114,7 @@ module video_bg (
         if (ce_pix) begin
             bg_pen    <= {(color_center_bot[7] ? 3'b101 : 3'b001), pen};
             bg_opaque <= (pen != 3'b000) & ~s2_blank;
+            bg_col_a8 <= s2_a8;
         end
     end
 

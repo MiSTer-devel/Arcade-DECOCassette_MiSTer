@@ -42,7 +42,8 @@ set_global_assignment -name VERILOG_FILE rtl/boards/decocass/dongle/dongle_widel
 # Chips
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/rodimus/t65sv/t65sv_all.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/rodimus/t48sv/t48sv_all.sv
-set_global_assignment -name QIP_FILE rtl/sound/jt49/hdl/jt49.qip
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rodimus/ay8910sv/ay8910sv.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rodimus/ay8910sv/ay8910sv_fleet.sv
 
 # Sound low-pass filters (used by ay8910_pair)
 set_global_assignment -name VERILOG_FILE rtl/sound/Filters/audio_iir_filter.v

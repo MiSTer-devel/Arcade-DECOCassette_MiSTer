@@ -40,10 +40,10 @@ module board_template
     input  chip_pool_pkg::t65_o_t   t65_1_o,
     output chip_pool_pkg::upi41_i_t upi41_0_i,
     input  chip_pool_pkg::upi41_o_t upi41_0_o,
-    output chip_pool_pkg::jt49_i_t  jt49_0_i,
-    input  chip_pool_pkg::jt49_o_t  jt49_0_o,
-    output chip_pool_pkg::jt49_i_t  jt49_1_i,
-    input  chip_pool_pkg::jt49_o_t  jt49_1_o,
+    output chip_pool_pkg::ay8910_i_t ay_0_i,
+    input  chip_pool_pkg::ay8910_o_t ay_0_o,
+    output chip_pool_pkg::ay8910_i_t ay_1_i,
+    input  chip_pool_pkg::ay8910_o_t ay_1_o,
 
     output logic [15:0] rom0_a,
     input  logic  [7:0] rom0_q,
@@ -66,8 +66,8 @@ assign rom0_a       = '0;
 assign t65_0_i      = '0;
 assign t65_1_i      = '0;
 assign upi41_0_i    = '0;
-assign jt49_0_i     = '0;
-assign jt49_1_i     = '0;
+assign ay_0_i       = '0;
+assign ay_1_i       = '0;
 assign pr_i         = '0;
 
 endmodule

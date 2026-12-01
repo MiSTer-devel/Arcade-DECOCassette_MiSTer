@@ -54,14 +54,14 @@ module decocassette_dispatcher
 //   t65_0   main 6502 (DECO-222 decrypt in the board): DECO Cassette
 //   t65_1   audio 6502: DECO Cassette
 //   upi41_0 8041 cassette MCU: DECO Cassette
-//   jt49_0  AY-3-8910 1: DECO Cassette
-//   jt49_1  AY-3-8910 2: DECO Cassette
+//   ay_0    AY-3-8910 1: DECO Cassette
+//   ay_1    AY-3-8910 2: DECO Cassette
 chip_pool_pkg::t65_i_t   t65_0_i, t65_1_i;
 chip_pool_pkg::t65_o_t   t65_0_o, t65_1_o;
 chip_pool_pkg::upi41_i_t upi41_0_i;
 chip_pool_pkg::upi41_o_t upi41_0_o;
-chip_pool_pkg::jt49_i_t  jt49_0_i, jt49_1_i;
-chip_pool_pkg::jt49_o_t  jt49_0_o, jt49_1_o;
+chip_pool_pkg::ay8910_i_t ay_0_i, ay_1_i;
+chip_pool_pkg::ay8910_o_t ay_0_o, ay_1_o;
 
 wire [23:0] t65_0_a24, t65_1_a24;
 wire        t65_0_rw, t65_0_sync, t65_1_rw, t65_1_sync;
@@ -124,30 +124,9 @@ assign upi41_0_o.dmem_we     = u41_dmem_we;
 assign upi41_0_o.dmem_d      = u41_dmem_d;
 assign upi41_0_o.pmem_a      = u41_pmem_a;
 
-wire  [9:0] jt49_0_snd, jt49_1_snd;
-wire  [7:0] jt49_0_a, jt49_0_b, jt49_0_c, jt49_1_a, jt49_1_b, jt49_1_c;
-
-jt49 #(.COMP(3'b000), .CLKDIV(3)) jt49_0
-(
-    .rst_n(jt49_0_i.rst_n), .clk(clk_sys), .clk_en(jt49_0_i.ce), .addr(jt49_0_i.addr), .cs_n(jt49_0_i.cs_n),
-    .wr_n(jt49_0_i.wr_n), .din(jt49_0_i.din), .sel(1'b1), .dout(), .sound(jt49_0_snd),
-    .A(jt49_0_a), .B(jt49_0_b), .C(jt49_0_c), .sample(), .IOA_in(8'h00), .IOA_out(), .IOB_in(8'h00), .IOB_out()
-);
-assign jt49_0_o.sound = jt49_0_snd;
-assign jt49_0_o.a     = jt49_0_a;
-assign jt49_0_o.b     = jt49_0_b;
-assign jt49_0_o.c     = jt49_0_c;
-
-jt49 #(.COMP(3'b000), .CLKDIV(3)) jt49_1
-(
-    .rst_n(jt49_1_i.rst_n), .clk(clk_sys), .clk_en(jt49_1_i.ce), .addr(jt49_1_i.addr), .cs_n(jt49_1_i.cs_n),
-    .wr_n(jt49_1_i.wr_n), .din(jt49_1_i.din), .sel(1'b1), .dout(), .sound(jt49_1_snd),
-    .A(jt49_1_a), .B(jt49_1_b), .C(jt49_1_c), .sample(), .IOA_in(8'h00), .IOA_out(), .IOB_in(8'h00), .IOB_out()
-);
-assign jt49_1_o.sound = jt49_1_snd;
-assign jt49_1_o.a     = jt49_1_a;
-assign jt49_1_o.b     = jt49_1_b;
-assign jt49_1_o.c     = jt49_1_c;
+// ay_0 / ay_1: AY-3-8910 (ay8910sv; default tables = legacy output, 1K loads; no port read callbacks)
+ay8910sv_fleet ay_0 (.clk(clk_sys), .i(ay_0_i), .o(ay_0_o));
+ay8910sv_fleet ay_1 (.clk(clk_sys), .i(ay_1_i), .o(ay_1_o));
 
 /////////////////////////////  Shared ROM blocks  /////////////////////////////
 
@@ -360,10 +339,10 @@ decocass_board board
     .t65_1_o              (t65_1_o),
     .upi41_0_i            (upi41_0_i),
     .upi41_0_o            (upi41_0_o),
-    .jt49_0_i             (jt49_0_i),
-    .jt49_0_o             (jt49_0_o),
-    .jt49_1_i             (jt49_1_i),
-    .jt49_1_o             (jt49_1_o),
+    .ay_0_i               (ay_0_i),
+    .ay_0_o               (ay_0_o),
+    .ay_1_i               (ay_1_i),
+    .ay_1_o               (ay_1_o),
     .rom0_a               (rom0_a),
     .rom0_d               (rom0_d),
     .rom0_we              (rom0_we),

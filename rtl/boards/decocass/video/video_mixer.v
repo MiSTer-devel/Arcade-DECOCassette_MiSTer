@@ -6,6 +6,7 @@ module deco_video_mixer (
 
     input  wire [4:0]  fg_pen,   input  wire fg_opaque,
     input  wire [5:0]  bg_pen,   input  wire bg_opaque,
+    input  wire        bg_col_a8,           // BG column address A8, aligned with bg_pen
     input  wire [4:0]  spr_pen,  input  wire spr_opaque,
     input  wire [4:0]  mis_pen,  input  wire mis_opaque,
 
@@ -41,6 +42,13 @@ module deco_video_mixer (
     wire special_priority_active = 1'b0;
     wire headlight_pixel = 1'b0;
     wire headlight_b4_flip = 1'b0;
+
+    // Palette bank select (hardware: BIO-8 /PRI2 -> DSP-8 4C LS157 -> ME/ of 5B/5A vs 4B/4A).
+    // The bank follows the BG column address A8 (scroll adder carry gated by mode_set[1:0]); it applies to
+    // the whole pixel, every layer. MAME draw_special_priority models the same thing as "!pri2 -> |= 0x10".
+    // #unverified (4A gate inputs not traceable on the scan): suppressed when mode_set[6] & ~mode_set[5],
+    // per MAME's early return. The headlight object (mode_set[7], forces bank 0) is not modelled yet.
+    wire pal_bank1 = bg_col_a8 & ~(tunnel_active & ~cross_on);
 
     reg [5:0] pen_next;
     reg b4_modulate_next;
@@ -80,6 +88,9 @@ module deco_video_mixer (
         if (special_priority_active && headlight_pixel) begin
             b4_modulate_next = headlight_b4_flip;
         end
+
+        if (pal_bank1)
+            pen_next[4] = 1'b1;
     end
 
     always @(posedge clk_sys) begin
