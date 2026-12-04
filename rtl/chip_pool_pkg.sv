@@ -611,8 +611,8 @@ typedef struct packed {
     logic        vclk;
 } jt5205_o_t;
 
-// Z80 / 8085 (t80sv_T80pa_phx, Mode 0: runtime I8080 = 8080 mode, I8085 = opcode 20 is RIM
-// loading RIM_D). BUSRQ_n inactive. rst = a board-driven reset pulse: every dispatcher ORs it into the CPU reset
+// Z80 / 8085 (t80sv_T80pa_phx, Mode 0: runtime I8080 = 8080 mode, I8085 = 8085 RIM / SIM / SOD and the RST 5.5 / 6.5 /
+// 7.5 / TRAP interrupts). BUSRQ_n inactive. rst = a board-driven reset pulse: every dispatcher ORs it into the CPU reset
 // (RESET_n = ~(reset | rst)); a board without one ties it 1'b0 (VIC: coin insert resets the CPU).
 typedef struct packed {
     logic        cen_p;
@@ -622,7 +622,11 @@ typedef struct packed {
     logic        nmi_n;
     logic        i8080;
     logic        i8085;
-    logic  [7:0] rim_d;
+    logic  [7:0] rim_d;                 // bit 7 = 8085 SID; bits 6:0 unused (RIM returns the interrupt state)
+    logic        rst55;                 // 8085 interrupt pins, active high (i8085 only); a core without them ties 0
+    logic        rst65;
+    logic        rst75;
+    logic        trap;
     logic  [7:0] di;
     logic        rst;
 } z80pa85_i_t;
