@@ -59,69 +59,9 @@ module video_sprites (
         end
     end
 
-    // REVERT-2026-12-01: original single-winner pixel stage commented out below. It picked the
-    // highest-numbered sprite whose 16x16 box covered the pixel, so that sprite's TRANSPARENT pixels
-    // hid any sprite underneath (Pro Soccer: player bodies cut off by an overlapping sprite box).
-//     integer k;
-//     reg        win_valid;
-//     reg  [7:0] win_code;
-//     reg        win_fx, win_fy;
-//     reg  [3:0] win_col;
-//     reg  [3:0] win_row;
-//     reg  [7:0] dx, dy;
-//     always @(*) begin
-//         win_valid = 1'b0; win_code = 8'd0; win_fx = 1'b0; win_fy = 1'b0;
-//         win_col = 4'd0; win_row = 4'd0;
-//         for (k = 0; k < 8; k = k + 1) begin
-//             dx = hcnt[7:0] - s_sx[k];
-//             dy = vcnt[7:0] - s_sy[k];
-//             if (s_en[k] && (dx < 8'd16) && (dy < 8'd16)) begin
-//                 win_valid = 1'b1;
-//                 win_code  = s_code[k];
-//                 win_fx    = s_fx[k];
-//                 win_fy    = s_fy[k];
-//                 win_col   = dx[3:0];
-//                 win_row   = dy[3:0];
-//             end
-//         end
-//     end
-//
-//     wire [3:0] gcol = win_fx ? (4'd15 - win_col) : win_col;
-//     wire [3:0] grow = win_fy ? (4'd15 - win_row) : win_row;
-//
-//     wire [12:0] gfx_addr = {win_code, ~gcol[3], grow};
-//
-//     wire [7:0] gp0 = gfx_q0, gp1 = gfx_q1, gp2 = gfx_q2;
-//     reg [12:0] gfx_ra_h;
-//     always @(posedge clk_sys) if (ce_pix) gfx_ra_h <= gfx_addr;
-//     assign gfx_ra = gfx_ra_h;
-//
-//     reg  [2:0] bit_r;
-//     reg        valid_r;
-//     always @(posedge clk_sys) begin
-//         if (ce_pix) begin
-//             bit_r   <= 3'd7 - gcol[2:0];
-//             valid_r <= win_valid;
-//         end
-//     end
-//
-//     wire [2:0] pen3 = { gp2[bit_r], gp1[bit_r], gp0[bit_r] };
-//
-//     always @(posedge clk_sys) begin
-//         if (ce_pix) begin
-//             if (valid_r && (pen3 != 3'b000)) begin
-//                 spr_pen      <= {1'b0, color_center_bot[1], pen3};
-//                 spr_priority <= 1'b1;
-//             end else begin
-//                 spr_pen      <= 5'b00000;
-//                 spr_priority <= 1'b0;
-//             end
-//         end
-//     end
-
     // Per-pixel sprite composite. clk_sys = 16 x ce_pix, so in the 16 cycles after each ce_pix all
     // 8 sprites' gfx bytes are read in turn (pool RAM, 1-cycle latency) and the highest-numbered
-    // OPAQUE sprite pixel wins (MAME draw order 0..7, later on top; transparent never covers).
+    // OPAQUE sprite pixel wins (draw order 0..7, later on top; transparent never covers).
     // Output latency unchanged: hcnt/vcnt at ce_pix N -> spr_pen valid after ce_pix N+1.
     integer k;
     reg  [7:0] dx [0:7];

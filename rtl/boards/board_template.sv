@@ -48,8 +48,8 @@ module board_template
     output logic [15:0] rom0_a,
     input  logic  [7:0] rom0_q,
 
-    output ram_pool_pkg::pram_i_t [22:0] pr_i,
-    input  ram_pool_pkg::pram_o_t [22:0] pr_o
+    output ram_pool_pkg::pram_i_t [24:0] pr_i,
+    input  ram_pool_pkg::pram_o_t [24:0] pr_o
 );
 
 assign video_r      = 8'd0;

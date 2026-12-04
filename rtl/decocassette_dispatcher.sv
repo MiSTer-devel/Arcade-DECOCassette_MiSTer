@@ -256,7 +256,9 @@ dpram_dc #(.widthad_a(16)) rom4
 //   20     bg tile codes                       1K
 //   21     bg plane 0                          1K
 //   22     bg planes 1+2                       1K
-localparam int RAM_BLOCKS = 23;
+//   23     tape CRC-16 table, low byte         256
+//   24     tape CRC-16 table, high byte        256
+localparam int RAM_BLOCKS = 25;
 
 ram_pool_pkg::pram_i_t [RAM_BLOCKS-1:0] deco_pr_i, pool_i;
 ram_pool_pkg::pram_o_t [RAM_BLOCKS-1:0] pool_o;
@@ -268,7 +270,7 @@ function automatic int ram_aw(input int n);
         0, 1:                 ram_aw = 15;
         2, 3, 5, 14, 19, 20, 21, 22: ram_aw = 10;
         4:                    ram_aw = 11;
-        6, 18:                ram_aw = 8;
+        6, 18, 23, 24:        ram_aw = 8;
         7:                    ram_aw = 12;
         8:                    ram_aw = 7;
         default:              ram_aw = 13;

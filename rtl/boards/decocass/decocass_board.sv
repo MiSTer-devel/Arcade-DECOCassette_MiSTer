@@ -75,13 +75,14 @@ module decocass_board
     input  wire [7:0]           crc_table_addr,
     input  wire [15:0]          crc_table_data,
 
-    output ram_pool_pkg::pram_i_t [22:0] pr_i,
-    input  ram_pool_pkg::pram_o_t [22:0] pr_o
+    output ram_pool_pkg::pram_i_t [24:0] pr_i,
+    input  ram_pool_pkg::pram_o_t [24:0] pr_o
 );
 
 localparam B_WORK = 0, B_CHAR = 1, B_FGV = 2, B_COL = 3, B_TIL = 4, B_OBJ = 5, B_PAL = 6, B_ARAM = 7, B_DMEM = 8;
 localparam B_V_FGV = 9, B_V_COL = 10, B_V_CH0 = 11, B_V_CH1 = 12, B_V_CH2 = 13, B_V_SDESC = 14, B_V_SG0 = 15,
-           B_V_SG1 = 16, B_V_SG2 = 17, B_V_PAL = 18, B_V_MIS = 19, B_V_BGT = 20, B_V_BG0 = 21, B_V_BG12 = 22;
+           B_V_SG1 = 16, B_V_SG2 = 17, B_V_PAL = 18, B_V_MIS = 19, B_V_BGT = 20, B_V_BG0 = 21, B_V_BG12 = 22,
+           B_CRC_LO = 23, B_CRC_HI = 24;
 
 wire ce_hclk  = ce_hclk_raw  & ~pause_cpu;
 wire ce_hclk1 = ce_hclk1_raw & ~pause_cpu;
@@ -163,7 +164,8 @@ wire [9:0]  objram_addr_cpu;
 wire        objram_we_cpu;
 wire [7:0]  objram_dw_cpu, objram_q;
 
-assign pr_i[B_OBJ] = '{a_addr: {6'd0, objram_addr_cpu}, a_d: objram_dw_cpu, a_we: objram_we_cpu, b_addr: 16'd0, b_d: 8'd0, b_we: 1'b0};
+wire [9:0]  obj_ra;
+assign pr_i[B_OBJ] = '{a_addr: {6'd0, objram_addr_cpu}, a_d: objram_dw_cpu, a_we: objram_we_cpu, b_addr: {6'd0, obj_ra}, b_d: 8'd0, b_we: 1'b0};
 assign objram_q     = pr_o[B_OBJ].a_q;
 
 wire [7:0]  palram_addr_cpu;
@@ -404,20 +406,10 @@ wire [17:0] tape_image_size = image_size_bytes;
 
 wire [7:0]  crc_table_q_addr;
 wire [15:0] crc_table_q;
-dpram #(.address_width(8), .data_width(16)) crc16_table_bram (   // POOL-EXCEPTION: 16-bit CRC table (pool blocks are 8 bits)
-    .clock_a  (clk_sys),
-    .enable_a (1'b1),
-    .wren_a   (crc_table_we),
-    .address_a(crc_table_addr),
-    .data_a   (crc_table_data),
-    .q_a      (),
-    .clock_b  (clk_sys),
-    .enable_b (1'b1),
-    .wren_b   (1'b0),
-    .address_b(crc_table_q_addr),
-    .data_b   (16'h0000),
-    .q_b      (crc_table_q)
-);
+// tape CRC-16 table: two pool blocks (low / high byte), written by the loader on port A, read by the tape on port B
+assign pr_i[B_CRC_LO] = '{a_addr: {8'd0, crc_table_addr}, a_d: crc_table_data[7:0],  a_we: crc_table_we, b_addr: {8'd0, crc_table_q_addr}, b_d: 8'd0, b_we: 1'b0};
+assign pr_i[B_CRC_HI] = '{a_addr: {8'd0, crc_table_addr}, a_d: crc_table_data[15:8], a_we: crc_table_we, b_addr: {8'd0, crc_table_q_addr}, b_d: 8'd0, b_we: 1'b0};
+assign crc_table_q    = {pr_o[B_CRC_HI].b_q, pr_o[B_CRC_LO].b_q};
 
 wire [17:0] tape_image_addr;
 wire [7:0]  tape_image_q = rom4_q;
@@ -638,8 +630,8 @@ ay8910_pair ay8910_pair_inst (
 	.ay2_din      (ay2_din),
 	.ay2_mix      (ay_1_o.mix)
 );
-assign ay_0_i = '{rst: ay1_rst, ce: ay1_ce, sel: 1'b1, bdir: ay1_bdir, bc2: 1'b1, bc1: ay1_bc1, din: ay1_din, ioa_in: 8'h00, iob_in: 8'h00};
-assign ay_1_i = '{rst: ay2_rst, ce: ay2_ce, sel: 1'b1, bdir: ay2_bdir, bc2: 1'b1, bc1: ay2_bc1, din: ay2_din, ioa_in: 8'h00, iob_in: 8'h00};
+assign ay_0_i = '{rst: ay1_rst, ce: ay1_ce, sel: 1'b1, bdir: ay1_bdir, bc2: 1'b1, bc1: ay1_bc1, din: ay1_din, ioa_in: 8'h00, iob_in: 8'h00, ym: 1'b0};
+assign ay_1_i = '{rst: ay2_rst, ce: ay2_ce, sel: 1'b1, bdir: ay2_bdir, bc2: 1'b1, bc1: ay2_bc1, din: ay2_din, ioa_in: 8'h00, iob_in: 8'h00, ym: 1'b0};
 
 wire [4:0]  fg_pen, spr_pen, mis_pen;
 wire [5:0]  bg_pen;
@@ -751,9 +743,34 @@ video_missiles video_missiles_inst (
 );
 assign pr_i[B_V_MIS] = '{a_addr: {6'd0, mis_desc_wr_addr}, a_d: cpu_dout, a_we: cpu_we_colram, b_addr: {6'd0, mis_desc_ra}, b_d: 8'd0, b_we: 1'b0};
 
+// 1bpp object shape (objectram on pool port B) and the centre band
+wire       obj_hit, center_hit;
+wire [2:0] center_pen;
+video_object video_object_inst (
+	.clk_sys           (clk_sys),
+	.ce_pix            (ce_pix),
+	.hcnt              (hcnt),
+	.vcnt              (vcnt_v),
+	.part_h_shift      (part_h_shift_reg),
+	.part_v_shift      (part_v_shift_reg),
+	.obj_ra            (obj_ra),
+	.obj_q             (pr_o[B_OBJ].b_q),
+	.obj_hit           (obj_hit)
+);
+video_center video_center_inst (
+	.clk_sys              (clk_sys),
+	.ce_pix               (ce_pix),
+	.hcnt                 (hcnt),
+	.vcnt                 (vcnt_v),
+	.color_center_bot     (color_center_bot_reg),
+	.center_h_shift_space (center_h_shift_space_reg),
+	.center_v_shift       (center_v_shift_reg),
+	.center_hit           (center_hit),
+	.center_pen           (center_pen)
+);
+
 wire [3:0] core_r_hi, core_g_hi, core_b_hi;
 wire [5:0] mixer_pen;
-wire       mixer_modulate;
 wire [3:0] crt_r, crt_g, crt_b;
 wire [7:0] core_r = {crt_r, crt_r};
 wire [7:0] core_g = {crt_g, crt_g};
@@ -785,20 +802,12 @@ deco_video_mixer deco_video_mixer_inst (
 	.spr_opaque             (spr_opaque),
 	.mis_pen                (mis_pen),
 	.mis_opaque             (mis_opaque),
+	.center_hit             (center_hit),
+	.center_pen             (center_pen),
+	.obj_hit                (obj_hit),
 	.mode_set               (mode_set_reg),
 	.color_center_bot       (color_center_bot_reg),
-	.color_missiles         (color_missiles_reg),
-	.back_h_shift           (back_h_shift_reg),
-	.back_vl_shift          (back_vl_shift_reg),
-	.back_vr_shift          (back_vr_shift_reg),
-	.part_h_shift           (part_h_shift_reg),
-	.part_v_shift           (part_v_shift_reg),
-	.center_h_shift_space   (center_h_shift_space_reg),
-	.center_v_shift         (center_v_shift_reg),
-	.hcnt                   (hcnt),
-	.vcnt                   (vcnt_v),
-	.out_pen                (mixer_pen),
-	.out_pen_b4_modulate    (mixer_modulate)
+	.out_pen                (mixer_pen)
 );
 
 reg hs_game_run_r = 1'b0;

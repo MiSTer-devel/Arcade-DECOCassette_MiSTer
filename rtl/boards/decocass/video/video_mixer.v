@@ -9,95 +9,75 @@ module deco_video_mixer (
     input  wire        bg_col_a8,           // BG column address A8, aligned with bg_pen
     input  wire [4:0]  spr_pen,  input  wire spr_opaque,
     input  wire [4:0]  mis_pen,  input  wire mis_opaque,
+    input  wire        center_hit,          // centre band (video_center), aligned with bg_pen
+    input  wire [2:0]  center_pen,
+    input  wire        obj_hit,             // 1bpp object shape (video_object), aligned with bg_pen
 
     input  wire [7:0]  mode_set,            // E402: bits [3], [5], [6], [7] used
     input  wire [7:0]  color_center_bot,
-    input  wire [7:0]  color_missiles,
 
-    input  wire [7:0]  back_h_shift,
-    input  wire [7:0]  back_vl_shift,
-    input  wire [7:0]  back_vr_shift,
-    input  wire [7:0]  part_h_shift,
-    input  wire [7:0]  part_v_shift,
-    input  wire [7:0]  center_h_shift_space,
-    input  wire [7:0]  center_v_shift,
-
-    input  wire [8:0]  hcnt,
-    input  wire [8:0]  vcnt,
-
-    output reg  [5:0]  out_pen,
-    output reg         out_pen_b4_modulate  // XOR pen[4] if headlight active
+    output reg  [5:0]  out_pen
 );
 
-    wire bkg_ena = mode_set[3];
-    wire cross_on = mode_set[5];
+    wire bkg_ena       = mode_set[3];
+    wire cross_on      = mode_set[5];
     wire tunnel_active = mode_set[6];
     wire part_h_enable = mode_set[7];
 
     localparam [5:0] BG_FILL = 6'd8;
 
-    wire edge_valid = bg_opaque;
-    wire center_valid = 1'b0;
+    // BG pixel that also covers the centre band: pixel bits [1:0] non-zero
+    wire bg_over_center = bg_opaque & (bg_pen[1:0] != 2'b00);
 
-    wire special_priority_active = 1'b0;
-    wire headlight_pixel = 1'b0;
-    wire headlight_b4_flip = 1'b0;
+    // a sprite or missile pixel is on top here (the object colour only fills where neither is)
+    wire spr_on = spr_opaque & (spr_pen != 5'b00000);
+    wire mis_on = mis_opaque & (mis_pen != 5'b00000);
+
+    // 1bpp object: inside the shape the palette stays on bank 0 (headlight beam, pitch markings); with
+    // cross_on the shape is also drawn in its own colour where no sprite / missile is (#unverified).
+    wire obj_on    = part_h_enable & obj_hit;
+    wire [5:0] obj_pen = {color_center_bot[7], 1'b0, 1'b1, color_center_bot[4], color_center_bot[5], color_center_bot[6]};
 
     // Palette bank select (hardware: BIO-8 /PRI2 -> DSP-8 4C LS157 -> ME/ of 5B/5A vs 4B/4A).
     // The bank follows the BG column address A8 (scroll adder carry gated by mode_set[1:0]); it applies to
-    // the whole pixel, every layer. MAME draw_special_priority models the same thing as "!pri2 -> |= 0x10".
-    // #unverified (4A gate inputs not traceable on the scan): suppressed when mode_set[6] & ~mode_set[5],
-    // per MAME's early return. The headlight object (mode_set[7], forces bank 0) is not modelled yet.
-    wire pal_bank1 = bg_col_a8 & ~(tunnel_active & ~cross_on);
+    // the whole pixel, every layer.
+    // #unverified (4A gate inputs not traceable on the scan): suppressed when mode_set[6] & ~mode_set[5].
+    // Bank 0 inside the object shape.
+    wire pal_bank1 = bg_col_a8 & ~(tunnel_active & ~cross_on) & ~obj_on;
 
     reg [5:0] pen_next;
-    reg b4_modulate_next;
 
     always @(*) begin
         pen_next = BG_FILL;
-        b4_modulate_next = 1'b0;
 
-        if (bkg_ena && edge_valid) begin
+        if (bkg_ena && bg_opaque)
             pen_next = bg_pen;
-            b4_modulate_next = 1'b0;
-        end
 
-        if (center_valid) begin
-            pen_next = {2'b00, color_center_bot[2:0]};
-            b4_modulate_next = 1'b0;
-        end else if (!cross_on && bkg_ena && edge_valid) begin
+        // centre band over the BG; without cross_on the BG pixels with bits [1:0] set stay on top of it
+        if (center_hit)
+            pen_next = {3'b000, center_pen};
+        if (!cross_on && bkg_ena && bg_over_center)
             pen_next = bg_pen;
-            b4_modulate_next = 1'b0;
-        end
 
-        if (fg_opaque && (fg_pen != 5'b00000)) begin
+        if (fg_opaque && (fg_pen != 5'b00000))
             pen_next = {1'b0, fg_pen};
-            b4_modulate_next = 1'b0;
-        end
 
-        if (spr_opaque && (spr_pen != 5'b00000)) begin
+        if (spr_on)
             pen_next = {1'b0, spr_pen};
-            b4_modulate_next = 1'b0;
-        end
 
-        if (mis_opaque && (mis_pen != 5'b00000)) begin
+        if (mis_on)
             pen_next = {1'b0, mis_pen};
-            b4_modulate_next = 1'b0;
-        end
 
-        if (special_priority_active && headlight_pixel) begin
-            b4_modulate_next = headlight_b4_flip;
-        end
+        if (obj_on && cross_on && !spr_on && !mis_on)
+            pen_next = obj_pen;
 
         if (pal_bank1)
             pen_next[4] = 1'b1;
     end
 
     always @(posedge clk_sys) begin
-        if (ce_pix) begin
+        if (ce_pix)
             out_pen <= pen_next;
-            out_pen_b4_modulate <= b4_modulate_next;
-        end
     end
 
 endmodule

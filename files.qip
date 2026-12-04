@@ -17,6 +17,8 @@ set_global_assignment -name VERILOG_FILE rtl/boards/decocass/video/video_fg.v
 set_global_assignment -name VERILOG_FILE rtl/boards/decocass/video/video_bg.v
 set_global_assignment -name VERILOG_FILE rtl/boards/decocass/video/video_sprites.v
 set_global_assignment -name VERILOG_FILE rtl/boards/decocass/video/video_missiles.v
+set_global_assignment -name VERILOG_FILE rtl/boards/decocass/video/video_object.v
+set_global_assignment -name VERILOG_FILE rtl/boards/decocass/video/video_center.v
 set_global_assignment -name VERILOG_FILE rtl/boards/decocass/video/video_palette.v
 set_global_assignment -name VERILOG_FILE rtl/boards/decocass/video/video_mixer.v
 set_global_assignment -name VERILOG_FILE rtl/video/video_crtflip.v
@@ -58,7 +60,6 @@ set_global_assignment -name VERILOG_FILE rtl/dispatcher/clock_div.v
 # RAM & ROM
 set_global_assignment -name VERILOG_FILE        rtl/dispatcher/rom_loader.v
 set_global_assignment -name VERILOG_FILE        rtl/dispatcher/cassette_loader.v
-set_global_assignment -name VERILOG_FILE        rtl/dispatcher/dpram.v
 set_global_assignment -name SYSTEMVERILOG_FILE  rtl/ram_rom/sdram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  rtl/ram_rom/sdram_phase_cal.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  rtl/ram_rom/sdram_phase_ctl.sv
