@@ -58,7 +58,6 @@ set_global_assignment -name VERILOG_FILE rtl/mister_custom/pause.v
 set_global_assignment -name VERILOG_FILE rtl/dispatcher/clock_div.v
 
 # RAM & ROM
-set_global_assignment -name VERILOG_FILE        rtl/dispatcher/rom_loader.v
 set_global_assignment -name VERILOG_FILE        rtl/dispatcher/cassette_loader.v
 set_global_assignment -name SYSTEMVERILOG_FILE  rtl/ram_rom/sdram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  rtl/ram_rom/sdram_phase_cal.sv

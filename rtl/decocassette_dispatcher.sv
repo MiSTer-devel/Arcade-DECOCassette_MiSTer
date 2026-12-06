@@ -132,39 +132,38 @@ ay8910sv_fleet ay_1 (.clk(clk_sys), .i(ay_1_i), .o(ay_1_o));
 
 //   rom0  main BIOS 4K ($F000, written by the CPU too)   rom1  audio BIOS 2K        rom2  8041 program 1K
 //   rom3  decocrom overlay 64K (ioctl index 2)           rom4  cassette image 64K
-wire        bios_we_rom, abios_we_rom, mcurom_we;
-wire [11:0] bios_addr_rom;
-wire [10:0] abios_addr_rom;
-wire  [9:0] mcurom_addr;
-wire  [7:0] bios_dout_rom, abios_dout_rom, mcurom_dout;
-wire  [7:0] dongle_type_byte, game_id_byte, swap_mode_byte;
-
-rom_loader rom_loader_inst (
-    .clk_sys               (clk_sys),
-    .ioctl_download        (ioctl_download),
-    .ioctl_wr              (ioctl_wr),
-    .ioctl_addr            (ioctl_addr),
-    .ioctl_dout            (ioctl_dout),
-    .ioctl_index           (ioctl_index),
-    .bios_we               (bios_we_rom),
-    .bios_addr             (bios_addr_rom),
-    .bios_dout             (bios_dout_rom),
-    .abios_we              (abios_we_rom),
-    .abios_addr            (abios_addr_rom),
-    .abios_dout            (abios_dout_rom),
-    .mcurom_we             (mcurom_we),
-    .mcurom_addr           (mcurom_addr),
-    .mcurom_dout           (mcurom_dout),
-    .palprom_we            (),
-    .palprom_addr          (),
-    .palprom_dout          (),
-    .dongleprom_we         (),
-    .dongleprom_addr       (),
-    .dongleprom_dout       (),
-    .metadata_dongle_type  (dongle_type_byte),
-    .metadata_game_id      (game_id_byte),
-    .metadata_swap_mode    (swap_mode_byte)
-);
+// index 0 download (MRA): 00000-00FFF BIOS, 01000-017FF audio BIOS, 01800-01BFF MCU ROM, 02E00-02E02 metadata
+// (dongle type, game id, swap mode). Writes go out one clock after the ioctl strobe.
+reg [7:0] dongle_type_byte, game_id_byte, swap_mode_byte;
+reg        bios_we_rom = 1'b0, abios_we_rom = 1'b0, mcurom_we = 1'b0;
+reg [11:0] bios_addr_rom;
+reg [10:0] abios_addr_rom;
+reg  [9:0] mcurom_addr;
+reg  [7:0] bios_dout_rom, abios_dout_rom, mcurom_dout;
+always @(posedge clk_sys) begin
+    bios_we_rom  <= 1'b0;
+    abios_we_rom <= 1'b0;
+    mcurom_we    <= 1'b0;
+    if (ioctl_download && ioctl_wr && ioctl_index == 8'd0) begin
+        if (ioctl_addr <= 25'h00FFF) begin
+            bios_we_rom <= 1'b1; bios_addr_rom <= ioctl_addr[11:0]; bios_dout_rom <= ioctl_dout;
+        end
+        else if (ioctl_addr <= 25'h017FF) begin
+            abios_we_rom <= 1'b1; abios_addr_rom <= ioctl_addr[10:0]; abios_dout_rom <= ioctl_dout;
+        end
+        else if (ioctl_addr <= 25'h01BFF) begin
+            mcurom_we <= 1'b1; mcurom_addr <= ioctl_addr[9:0]; mcurom_dout <= ioctl_dout;
+        end
+        else if (ioctl_addr >= 25'h02E00 && ioctl_addr <= 25'h02EFF) begin
+            case (ioctl_addr[7:0])
+                8'h00: dongle_type_byte <= ioctl_dout;
+                8'h01: game_id_byte     <= ioctl_dout;
+                8'h02: swap_mode_byte   <= ioctl_dout;
+                default: ;
+            endcase
+        end
+    end
+end
 
 wire [15:0] cass_load_addr;
 wire  [7:0] cass_load_dout;
