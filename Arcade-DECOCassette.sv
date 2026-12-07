@@ -50,8 +50,6 @@ assign AUDIO_MIX = '0;
 
 assign LED_DISK = '0;
 assign LED_POWER = '0;
-// DIAGNOSTIC: LED_USER blinks if game_id==5. Steady on if CRTC was written.
-// assign LED_USER = dbg_crtc_hit ? 1'b1 : dbg_cpu_active;
 assign BUTTONS = '0;
 
 // Screen is ROT270 (vertical monitor). Aspect ratio from status[1:0]
@@ -75,7 +73,6 @@ localparam CONF_STR = {
 	"P2O[26],Dim video after 10s,On,Off;",
 	"-;",
 	"O[24],Autosave Hiscores,Off,On;",
-	// "O[29:27],Fast Load,Off,2x,4x,8x,16x;",   (pre-PLAID-2026-10-25)
 	"O[29:27],Fast Load,Off,2x,4x,8x,16x,PLAID;",
 	"O[21:18],SDRAM Clk Phase,Auto,0.0ns,0.7ns,1.3ns,2.0ns,2.6ns,3.3ns,3.9ns,4.6ns,5.2ns,5.9ns,6.5ns,7.2ns,7.8ns,8.5ns,9.1ns;",
 	"-;",
@@ -236,24 +233,9 @@ hps_io #(.CONF_STR(CONF_STR)) hps_io
 	.ps2_key(ps2_key)
 );
 
-// Keyboard coin/start (MAME defaults): 1 = 1P Start, 2 = 2P Start, 5 = Coin 1, 6 = Coin 2.
-// CTL-2026-10-25: original keyboard block, replaced by ctl_keyboard below
-// reg kb_start1 = 0, kb_start2 = 0, kb_coin1 = 0, kb_coin2 = 0;
-// reg kb_old_toggle = 0;
-// always @(posedge clk_sys) begin
-// 	kb_old_toggle <= ps2_key[10];
-// 	if (kb_old_toggle != ps2_key[10] && !ps2_key[8]) begin
-// 		case (ps2_key[7:0])
-// 			8'h16: kb_start1 <= ps2_key[9];
-// 			8'h1E: kb_start2 <= ps2_key[9];
-// 			8'h2E: kb_coin1  <= ps2_key[9];
-// 			8'h36: kb_coin2  <= ps2_key[9];
-// 			default: ;
-// 		endcase
-// 	end
-// end
-// CTL-2026-10-25: keyboard -> controllers.sv ctl_keyboard. STD_EXT 1 = these keys need the non-extended code, exactly the
-// old `!ps2_key[8]` gate. kb[6] 1, kb[7] 2, kb[8] 5, kb[9] 6. No toggle keys, so pause changes nothing.
+// Keyboard coin/start (default keys): 1 = 1P Start, 2 = 2P Start, 5 = Coin 1, 6 = Coin 2.
+// Keyboard: controllers.sv ctl_keyboard. STD_EXT 1 = these keys need the non-extended code (ps2_key[8] = 0).
+// kb[6] 1, kb[7] 2, kb[8] 5, kb[9] 6. No toggle keys, so pause changes nothing.
 wire [12:0] kb;
 /* verilator lint_off PINCONNECTEMPTY */
 ctl_keyboard #(.STD_EXT(1)) keyboard(.clk(clk_sys), .ps2_key(ps2_key), .pause(pause_cpu), .kb(kb), .kbx());
@@ -263,9 +245,6 @@ wire kb_start2 = kb[7];
 wire kb_coin1  = kb[8];
 wire kb_coin2  = kb[9];
 
-// HISCORE-2026-10-25: upload request + din now come from the hiscore instance (dump = ioctl index 4). Stubs were:
-// assign ioctl_upload_req = 1'b0;
-// assign ioctl_din        = 8'd0;
 
 // =========================================================================
 // Phase 03: stubbed core. Every block below gets reworked in later phases.
@@ -284,52 +263,34 @@ wire kb_coin2  = kb[9];
 // =========================================================================
 
 // Reset and DIP handling
-// RESET-EXTEND-DARKSOFT-2026-08-24: TRIED + RULED OUT (HW 2026-08-24). Theory was a boot-time race
-// between the CPU coming out of reset and the SDRAM read-prefetch servicing dongle address 0. HW: still
-// requires a soft reset/reload — a few extra clk_sys cycles of reset extension made no difference.
-// Reverted to the original purely-combinational form.
 // cal_hold keeps the game in reset through the phase sweep
-// wire reset = (RESET | status[0] | buttons[1] | ioctl_download | cal_hold);   (pre-PLAID-2026-10-25)
 wire reset = (RESET | status[0] | buttons[1] | ioctl_download | cal_hold | pl_restart);   // pl_restart: PLAID toggled mid-load
-// PAUSE-LOAD-2026-06-28: pause uses a reset WITHOUT ioctl_download so it can engage DURING the cassette load too
-// (user wants the loader pausable — pause works post-load but the `| ioctl_download` above killed it during the load).
+// Pause uses a reset WITHOUT ioctl_download so it can engage DURING the cassette load too
+// (the loader is pausable; with `| ioctl_download` in it, pause could not engage during the load).
 // Safe: the SD->SDRAM write path is NOT gated by pause_cpu, so the transfer still finishes; only the CPUs/8041/
 // streamer freeze. Real resets (hard / OSD status[0] / hw button) still suppress pause.
 wire pause_reset = (RESET | status[0] | buttons[1]);
 
-// DSW-DEFAULTS-2026-06-06: DECO has BIOS-RESERVED DIP bits that MUST be set or the game
+// DECO has BIOS-RESERVED DIP bits that MUST be set or the game
 // mis-boots. The game's FIRST init instruction is `lda $e301` (DSW2) then `eor #$ff` and it
 // table-branches on the result; a wrong DSW2 derails init → wrong (zero) decompress count at
-// $4A7D → runaway copy tramples the stack → lockup. MAME factory defaults (decocass.cpp DSW1/DSW2):
-//   sw[2]=DSW1=0x3F : Coin 1C/1C, "Type of Tape"=MD(Small)=0x30 (SW1:5,6, "Used by the bios"), Upright
-//   sw[3]=DSW2=0xFF : option bits all-default + "Country Code"=A=0xe0 (SW2:6,7,8, "DON'T CHANGE")
+// $4A7D → runaway copy tramples the stack → lockup. Factory defaults:
+//   DSW1 = 0x3F : Coin 1C/1C, "Type of Tape"=MD(Small)=0x30 (SW1:5,6, "Used by the bios"), Upright
+//   DSW2 = 0xFF : option bits all-default + "Country Code"=A=0xe0 (SW2:6,7,8, "DON'T CHANGE")
 // Powering up at $00 made Country Code=000 (not a valid code) → the lockup.
-// HARDCODED until a proper OSD DSW section exists: power up to the factory defaults AND block
-// ioctl_index 254 from touching DSW1/DSW2, so a zero DIP-download can't stomp the reserved bits.
-// FUTURE OSD: drop the `sw_idx != 2/3` guard and ghost out the reserved bits in the menu.
 // See vault note "DECO Cassette BIOS-reserved DIP switches".
 reg [7:0] sw[8];
 initial begin
-	// BIT31-FIX-2026-06-29: DSW1/DSW2 byte order swapped so Country Code (DSW2[7:5]) lands on OSD-reachable
+	// DSW byte order: sw[2] = DSW2, sw[3] = DSW1, so Country Code (DSW2[7:5]) lands on OSD-reachable
 	// bits 21-23, not bit 31. The OSD drops bit 31, which made Country Code default to E and never reach A.
-	// Now sw[2]=DSW2, sw[3]=DSW1. The 3 module instances below feed .dsw2 from sw[2] and .dsw1 from sw[3];
+	// The 3 module instances below feed .dsw2 from sw[2] and .dsw1 from sw[3];
 	// both MRAs use default "00,00,FF,3F" (DSW2 bits 16-23, DSW1 bits 24-31).
-	// REVERT all BIT31-FIX: defaults sw[2]=3F/sw[3]=FF; feed .dsw1 from sw[2], .dsw2 from sw[3]; MRA "00,00,3F,FF".
-	// sw[0] = 8'h00; sw[1] = 8'h00; sw[2] = 8'h3F; sw[3] = 8'hFF;   // ORIGINAL (DSW1=sw[2], DSW2=sw[3])
 	sw[0] = 8'h00; sw[1] = 8'h00; sw[2] = 8'hFF; sw[3] = 8'h3F;
 	sw[4] = 8'h00; sw[5] = 8'h00; sw[6] = 8'h00; sw[7] = 8'h00;
 end
 wire [2:0] sw_idx = ioctl_addr[2:0];
 always @(posedge clk_sys)
-	// DIAG-REVERT-2026-06-29: DIP validation (chamburger). The guard below blocked the MRA <switches>
-	// defaults from ever reaching DSW1(sw[2])/DSW2(sw[3]) — per-game DIPs couldn't load and the OSD DIP
-	// menu was inert. Ungated so Hamburger's <switches> (incl. Country Code) load + are OSD-flippable.
-	// `initial` 3F/FF defaults still protect any MRA lacking a <switches> block.
-	// REVERT: restore the guarded `if` (commented below), delete the ungated one.
-	// if (ioctl_wr && (ioctl_index==8'd254) && !ioctl_addr[24:3]
-	//     && sw_idx != 3'd2 && sw_idx != 3'd3)   // protect hardcoded DSW1/DSW2
-	// 	sw[sw_idx] <= ioctl_dout;
-	if (ioctl_wr && (ioctl_index==8'd254) && !ioctl_addr[24:3])   // DSW1/DSW2 ungated (DIP validation)
+	if (ioctl_wr && (ioctl_index==8'd254) && !ioctl_addr[24:3])   // every DIP byte (MRA <switches>, OSD); `initial` covers sets without <switches>
 		sw[sw_idx] <= ioctl_dout;
 
 
@@ -344,27 +305,13 @@ wire [19:0] dprom_addr;      // 20-bit (1 MB) for the Darksoft multigame; legacy
 assign DDRAM_CLK = clk_sys;
 wire ddr_loading = ioctl_download;
 
-// SDRAM-POR-2026-06-10: the dongle load FSM, the SDRAM controller's .init, AND the swatch capture flags must
-// reset ONLY at FPGA config — NOT on status[0]/RESET/ioctl_download. PROOF they must: Row B b0 ("ioctl_download
-// seen") read 0 while b6 ("dongle_type==7") read 1 — impossible unless a reset WIPED the sticky flags AFTER the
-// download. That reset (RESET|status0|buttons1, asserted during/after the load per MiSTer "reset on ROM load")
-// was holding the load FSM in reset through the WHOLE download (no writes landed) AND re-initing the SDRAM after.
-// A one-time power-on reset fixes both: the load path runs through the load, SDRAM retains data across a game
-// reset (no re-download), and the swatch captures download-time events without being wiped.
-// (Earlier SDRAM-LOAD-RESET only dropped ioctl_download from this reset — not enough; status[0]/RESET also hit it.)
-// SDRAM-POR-PLL-GATE-2026-08-24: TRIED + RULED OUT (HW 2026-08-24). Theory was that this ~15-cycle
-// countdown (ungated, running on possibly-pre-lock clk_sys) could race pll_locked and leave the SDRAM
-// controller/prefetch-FSM state (sd_last_addr etc.) wrong after a cold FPGA config. DISPROVEN: user
-// confirmed reselecting the SAME stuck Darksoft MRA from the OSD (no FPGA reprogram, ioctl_download only
-// — sdram_ld_reset does NOT refire on this path at all) ALSO unwedges it. Since the SDRAM POR/init domain
-// is never touched by that path, it structurally cannot be the fix — reverted to the original ungated form.
+// The dongle load FSM, the SDRAM controller's .init and the swatch capture flags reset ONLY at FPGA config, never
+// on status[0] / RESET / ioctl_download: a game reset must not wipe the SDRAM (no re-download) or stall the load path.
 reg [3:0] sdram_por_cnt = 4'd0;
 wire      sdram_ld_reset = ~&sdram_por_cnt;   // high ~15 clk_sys cycles after config, then low FOREVER
 always @(posedge clk_sys) if (sdram_ld_reset) sdram_por_cnt <= sdram_por_cnt + 1'b1;
 
-// DONGLE-INDEX1-REVERT-2026-06-10: dongle ROM back on its OWN ioctl_index==1 (matches rom_loader.v:164 + the
-// MRA's original layout). The "index-0 @ $3000" experiment was a wrong turn taken off a MASKED c5 gauge — user
-// confirms index 1 was never the problem. Stream is 0-based, so the dongle offset = ioctl_addr directly.
+// Dongle ROM on its own ioctl index 1 (the MRA layout); the stream is 0-based, so the dongle offset = ioctl_addr.
 wire        dongle_ld      = (ioctl_index == 8'd1);
 wire [27:0] dongle_ld_addr = {3'd0, ioctl_addr};
 
@@ -372,23 +319,14 @@ reg  [26:1] sd_addr;
 reg  [15:0] sd_din;
 reg  [1:0]  sd_bs;
 reg         sd_rd, sd_wr, sd_refresh, sd_busy, sd_was_rd;
-reg         sd_old_ready;   // SDRAM-HS-FIX-2026-06-10: track ready edges for the accept/complete handshake
+reg         sd_old_ready;   // track ready edges for the accept/complete handshake
 reg  [9:0]  sd_refresh_cnt;
 reg  [19:0] sd_last_addr;
 wire        sd_ready;
 wire [15:0] sd_dout;
 
-// WRITE-DROP-FIX-2026-08-25: HW+Verilator-confirmed root cause of Darksoft v15/v16/v17's cold-boot
-// yellow screen. The write trigger below only checked the LIVE `ioctl_wr && dongle_ld` strobe inside
-// the `!sd_busy` branch — if that single-cycle pulse landed on a cycle where sd_busy was already 1 for
-// ANY other reason (e.g. the tail of a refresh cycle), the byte was silently dropped forever; nothing
-// latched it. Sim with a real SDRAM behavioral model proved exactly this: dongle offset 0 ('D'=0x44)
-// was NEVER written (SDRAM read back the untouched 0x00 erase value) while offset 1 ('E'=0x45, the
-// very next byte) landed correctly — a single dropped write, not a read-side timing race. This affects
-// every dongle type on ioctl_index==1, not just Darksoft; Darksoft/Widel's 1MB streams just make byte 0
-// the first thing that matters (game_id/checksum), so they're the ones that show it.
-// Fix: latch every dongle write request the instant it arrives, unconditionally, and drain it once the
-// FSM is free — makes a dropped byte structurally impossible regardless of the exact collision window.
+// Every dongle write request is latched the instant it arrives and drained once the FSM is free: a 1-clk ioctl_wr
+// landing on a busy cycle (e.g. a refresh tail) would otherwise be lost (Darksoft cold-boot yellow screen).
 reg         wr_req_pend;
 reg  [20:0] wr_req_addr;
 reg  [7:0]  wr_req_data;
@@ -426,14 +364,10 @@ sdram_phase_cal #(.POS(7'd64), .LATCH_MASK(4'b0010), .QUIET_BITS(22)) phase_cal
 // cal_busy holds the HPS while an aborted sweep restores the phase
 assign ioctl_wait = sd_busy || (ioctl_wr && dongle_ld) || cal_busy;
 
-// SDRAM-HS-FIX-2026-06-10: proper ready-EDGE handshake — mirrors NeoGeo sdram_mux.sv, which drives this
-// byte-identical Sorgelig controller. The OLD `else if (sd_ready)` sampled the controller's IDLE ready=1 the
-// cycle AFTER issuing — before the op was even accepted — so reads latched STALE sd_dout (always FF, swatch
-// c7=0) and writes freed sd_busy early (HPS throttle released too soon -> bytes dropped). Correct sequence:
-// HOLD rd/wr until the controller accepts (ready 1->0), then COMPLETE (latch read data / free busy) when ready
-// returns HIGH with the strobe already cleared. Refresh = a one-edge TOGGLE (fire-and-forget, no busy wait).
+// SDRAM handshake on ready EDGES: hold rd / wr until the controller accepts (ready 1 -> 0), complete (latch read
+// data / free busy) when ready returns high with the strobe cleared. Refresh = a one-edge toggle (no busy wait).
 always @(posedge clk_sys) begin
-	if (sdram_ld_reset) begin   // SDRAM-LOAD-RESET-2026-06-10: NOT `reset` — must run during ioctl_download
+	if (sdram_ld_reset) begin   // not `reset`: must run during ioctl_download
 		sd_rd <= 0; sd_wr <= 0; sd_refresh <= 0; sd_busy <= 0; sd_was_rd <= 0;
 		sd_last_addr <= 20'hFFFFF; sd_refresh_cnt <= 0; sd_old_ready <= 1'b1;
 		wr_req_pend <= 1'b0;
@@ -442,7 +376,7 @@ always @(posedge clk_sys) begin
 		sd_refresh_cnt <= sd_refresh_cnt + 1'b1;
 		sd_old_ready   <= sd_ready;
 
-		// WRITE-DROP-FIX-2026-08-25: latch every dongle write request unconditionally, the instant it
+		// latch every dongle write request unconditionally, the instant it
 		// arrives — independent of sd_busy — so a strobe landing on a busy cycle is queued, not lost.
 		// ioctl_wait (assign above) already includes `ioctl_wr && dongle_ld`, so HPS is already being
 		// held off for this exact cycle regardless; this just makes sure the byte itself is captured.
@@ -491,7 +425,7 @@ always @(posedge clk_sys) begin
 end
 
 sdram sdram_dongle (
-	.init       (sdram_ld_reset),   // SDRAM-LOAD-RESET-2026-06-10: init early, stay ready through ioctl_download
+	.init       (sdram_ld_reset),   // init early, stay ready through ioctl_download
 	.clk        (clk_sys),
 	.SDRAM_DQ   (SDRAM_DQ),   .SDRAM_A    (SDRAM_A),    .SDRAM_DQML (SDRAM_DQML), .SDRAM_DQMH (SDRAM_DQMH),
 	.SDRAM_BA   (SDRAM_BA),   .SDRAM_nCS  (SDRAM_nCS),  .SDRAM_nWE  (SDRAM_nWE),  .SDRAM_nRAS (SDRAM_nRAS),
@@ -592,16 +526,15 @@ decocassette_dispatcher dispatcher
 // =========================================================================
 // PAUSE + OUTPUT
 // =========================================================================
-// pause_cpu declared up at the clock-enable gating (PAUSE-2026-06-28); driven here by pause_inst.
+// pause_cpu declared up at the clock-enable gating; driven here by pause_inst.
 wire [23:0] rgb_pause;
-wire        m_pause = joystick_0[9] | joystick_1[9];   // PAUSE-2026-06-28: dedicated Pause button (conf_str J1 bit 9)
+wire        m_pause = joystick_0[9] | joystick_1[9];   // dedicated Pause button (conf_str J1 bit 9)
 
 pause #(8,8,8,24) pause_inst (
 	.clk_sys       (clk_sys),
-	.reset         (pause_reset),   // PAUSE-LOAD-2026-06-28: excl. ioctl_download → pause works during the cassette load
+	.reset         (pause_reset),   // excl. ioctl_download → pause works during the cassette load
 	.OSD_STATUS    (OSD_STATUS),
 	.user_button   (m_pause),
-	// .pause_request (1'b0),   (pre-HISCORE-2026-10-25)
 	.pause_request (hs_pause),
 	.options       (~status[26:25]),  // [0]=pause when OSD open; [1]=dim video after 10s
 	.r             (core_r),
@@ -612,14 +545,14 @@ pause #(8,8,8,24) pause_inst (
 );
 
 // =========================================================================
-// HISCORE-2026-10-25: config = MRA index 3, dump = index 4; RAM through the CPU bus (decocass.v hs_*).
-// The cassette load writes RAM $0000-$5FFF, so a restore before the game runs gets overwritten (user 2026-10-25).
+// Hiscore: config = MRA index 3, dump = index 4; RAM through the CPU bus (decocass.v hs_*).
+// The cassette load writes RAM $0000-$5FFF, so a restore before the game runs gets overwritten.
 // hiscore.v arms its restore on the falling edge of its reset, so hold that reset until the BIOS hands over to
 // the game: the first opcode fetch below $F000 (cflyball trace: JMP $F146 -> $0503 after the load + rewind).
 // =========================================================================
 wire hs_reset = reset | ~hs_game_run;
-// HISCORE-OSD-2026-10-25: hiscore.v extracts on every OSD open, even while held in reset. During the (minutes-long)
-// load that copied mid-load RAM over the downloaded scores and autosaved it (HW: restore = garbage; sim: 27/36 bytes).
+// hiscore.v extracts on every OSD open, even while held in reset. During the (minutes-long)
+// load that copied mid-load RAM over the downloaded scores and autosaved it.
 // So the OSD only reaches it once the game runs, 2 clocks late so its reset release (restore pending) comes first.
 reg [1:0] hs_game_run_d = 2'b00;
 always @(posedge clk_sys) hs_game_run_d <= {hs_game_run_d[0], hs_game_run};
@@ -639,7 +572,6 @@ hiscore #(
 	.ioctl_wr         (ioctl_wr),
 	.ioctl_addr       (ioctl_addr),
 	.ioctl_index      (ioctl_index),
-	// .OSD_STATUS       (OSD_STATUS),   (pre-HISCORE-OSD-2026-10-25)
 	.OSD_STATUS       (OSD_STATUS & hs_game_run_d[1]),
 	.data_from_hps    (ioctl_dout),
 	.data_from_ram    (hs_data_out),
@@ -667,11 +599,7 @@ arcade_video #(256,24,1) arcade_video (
 	.clk_video (clk_vid),
 	.RGB_in    (rgb_pause),
 	.ce_pix    (ce_pix),
-	// VIDEO-ALIGN-2026-06-06: feed pipeline-delayed blank/sync (originals below)
-	// .HBlank    (video_hblank),
-	// .VBlank    (video_vblank),
-	// .HSync     (video_hsync),
-	// .VSync     (video_vsync),
+	// pipeline-delayed blank / sync (matched to the RGB path)
 	.HBlank    (video_hblank_d),
 	.VBlank    (video_vblank_d),
 	.HSync     (video_hsync_d),
@@ -691,7 +619,7 @@ assign AUDIO_S = 1'b1;
 // =========================================================================
 // LED STATUS
 // =========================================================================
-// 2026-05-18 — LED_USER as tape-motor activity indicator. tape_motor_on is
+// LED_USER = tape-motor activity indicator. tape_motor_on is
 // asserted whenever MCU commands FWD or REW. Visible signal of whether the
 // MCU/tape interface is alive without staring at the screen.
 assign LED_USER  = tape_motor_on;
